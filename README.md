@@ -11,6 +11,23 @@ configurators behind one sidebar.
 | **Headset**  | Built-in   | `https://blzkz.github.io/open-headset-control-panel/` |
 | **+ custom** | Your links | anything you add with the **Add driver** button |
 
+## Download and install (no build tools needed)
+
+Prebuilt Windows installers are attached to
+[GitHub Releases](https://github.com/HappyButNotHappyWhy/peripheral-hub/releases/latest):
+
+1. Download **`Peripheral Hub_0.1.0_x64-setup.exe`** (NSIS installer, recommended) or the `.msi`.
+2. Run the installer and launch **Peripheral Hub** from the Start menu.
+
+End users do **not** need Rust, Visual Studio Build Tools, or Node.js. The app is compiled and
+packaged with OpenMouse Bridge already bundled inside (including its own Node.js runtime and
+native-hid helper), so there is nothing else to install.
+
+The only runtime requirement is Windows 10/11 with the **Microsoft Edge WebView2 Runtime**
+(preinstalled on Windows 11). The installer uses Tauri's WebView2 bootstrapper and downloads it
+automatically if it is missing. Rust, Visual Studio Build Tools, and Node.js are only needed if
+you want to build Peripheral Hub from source (see [Requirements](#requirements-building-from-source)).
+
 ## Features
 
 - **One window, real web configurators:** four built-in tabs — **Mouse** (Rapoo AHUB), **Keyboard**
@@ -126,7 +143,10 @@ Notes:
   spinner until it finishes again.
 - The sidebar tab list scrolls when there are more tabs than fit.
 
-## Requirements
+## Requirements (building from source)
+
+Installing or running a [prebuilt release](#download-and-install-no-build-tools-needed) needs
+none of these; they are only required to compile the app yourself:
 
 - Windows 10/11 with the **Microsoft Edge WebView2 Runtime** (pre-installed on current Windows 11).
 - **Rust 1.92+** with the MSVC toolchain (`rustup default stable-msvc` + Visual Studio Build Tools with the "Desktop development with C++" workload).
