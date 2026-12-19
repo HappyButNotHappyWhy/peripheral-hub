@@ -1,0 +1,8 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Tauri core defaults for the local hub shell only (webview `main`). Remote configurators (Rapoo, LEOBOG, OpenMouse, OpenHeadset and custom links) are deliberately not listed: they run on remote origins and get no Tauri IPC access at all.",
+  "local": true,
+  "webviews": ["main"],
+  "permissions": ["core:default"]
+}

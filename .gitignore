@@ -1,0 +1,11 @@
+# Dependencies and frontend build output (root only — the bundled OpenMouse Bridge
+# intentionally ships its own native-hid/node_modules and dist files inside src-tauri/)
+/node_modules/
+/dist/
+*.local
+*.tmp
+*.log
+
+# OS / editor noise
+.DS_Store
+Thumbs.db

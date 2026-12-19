@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="dark" />
+    <title>Peripheral Hub</title>
+  </head>
+  <body>
+    <div id="app" class="app">
+      <!--
+        Local shell webview ("main"). It only draws the sidebar and the placeholder stage;
+        the native remote webviews are positioned over the stage by Rust.
+      -->
+      <aside class="sidebar" aria-label="Peripheral Hub">
+        <header class="brand">
+          <span class="brand__mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none">
+              <path
+                d="M7.3 7.3 9.9 9.9M16.7 7.3l-2.6 2.6M7.3 16.7l2.6-2.6M16.7 16.7l-2.6-2.6"
+                stroke="currentColor"
+                stroke-width="1.6"
+                stroke-linecap="round"
+              />
+              <circle cx="12" cy="12" r="2.4" fill="currentColor" />
+              <circle cx="6.2" cy="6.2" r="1.8" fill="currentColor" />
+              <circle cx="17.8" cy="6.2" r="1.8" fill="currentColor" />
+              <circle cx="6.2" cy="17.8" r="1.8" fill="currentColor" />
+              <circle cx="17.8" cy="17.8" r="1.8" fill="currentColor" />
+            </svg>
+          </span>
+          <span class="brand__text">
+            <span class="brand__name">Peripheral Hub</span>
+            <span class="brand__tag">Web drivers</span>
+          </span>
+        </header>
+
+        <div class="nav-label" id="device-label">Devices</div>
+
+        <!-- Tabs are rendered by src/main.js so custom links can be added and removed. -->
+        <nav class="tabs" id="tabs" role="tablist" aria-labelledby="device-label" aria-orientation="vertical"></nav>
+
+        <button class="add-tab" id="add-tab" type="button" title="Add a custom web driver" aria-label="Add a custom web driver">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+            <path d="M12 5v14M5 12h14" />
+          </svg>
+          <span class="add-tab__label">Add driver</span>
+        </button>
+
+        <footer class="sidebar__footer">
+          <span class="hid-badge" id="hid-badge" data-state="checking">
+            <span class="hid-badge__dot" aria-hidden="true"></span>
+            <span class="hid-badge__text" id="hid-text">Checking WebHID&hellip;</span>
+          </span>
+          <span class="sidebar__meta">
+            <button class="footer-btn" id="reload-tab" type="button" title="Reload the current page" aria-label="Reload the current page">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M20 12a8 8 0 1 1-2.34-5.66" />
+                <path d="M20 4v5h-5" />
+              </svg>
+            </button>
+            <span class="sidebar__version">v0.1.0</span>
+          </span>
+        </footer>
+      </aside>
+
+      <main
+        class="stage"
+        id="stage"
+        role="tabpanel"
+        aria-labelledby="tab-mouse"
+        data-active="mouse"
+      >
+        <div class="stage__backdrop" aria-hidden="true"></div>
+
+        <div class="stage__status" id="stage-status" role="status" aria-live="polite">
+          <span class="spinner" aria-hidden="true"></span>
+          <p class="stage__title" id="stage-title">Opening Rapoo AHUB&hellip;</p>
+          <p class="stage__hint" id="stage-hint">
+            The Rapoo configurator will appear in this area once it has loaded.
+          </p>
+        </div>
+      </main>
+    </div>
+
+    <!-- Add custom link -->
+    <dialog class="dialog" id="tab-dialog" aria-labelledby="tab-dialog-title">
+      <form class="dialog__form" id="tab-form" novalidate>
+        <h2 class="dialog__title" id="tab-dialog-title">Add a web driver</h2>
+        <p class="dialog__lead" id="tab-dialog-lead">
+          Paste the link to any web-based device configurator. It opens in its own isolated tab,
+          with its own logins, storage and WebHID device chooser.
+        </p>
+
+        <label class="field">
+          <span class="field__label">Link</span>
+          <input
+            class="field__input"
+            id="tab-url"
+            name="url"
+            type="text"
+            inputmode="url"
+            autocomplete="off"
+            autocapitalize="off"
+            spellcheck="false"
+            placeholder="https://example.com/configurator"
+            required
+          />
+        </label>
+
+        <label class="field">
+          <span class="field__label">Name <em>(optional)</em></span>
+          <input
+            class="field__input"
+            id="tab-title"
+            name="title"
+            type="text"
+            maxlength="40"
+            autocomplete="off"
+            placeholder="Defaults to the site's host name"
+          />
+        </label>
+
+        <p class="dialog__error" id="tab-error" role="alert" hidden></p>
+
+        <div class="dialog__actions">
+          <button class="btn btn--ghost btn--quiet" type="button" id="tab-reset" hidden>Restore default</button>
+          <button class="btn btn--ghost" type="button" id="tab-cancel">Cancel</button>
+          <button class="btn btn--primary" type="submit" id="tab-submit">Add driver</button>
+        </div>
+      </form>
+    </dialog>
+
+    <!-- Remove custom link -->
+    <dialog class="dialog" id="confirm-dialog" aria-labelledby="confirm-title">
+      <div class="dialog__form">
+        <h2 class="dialog__title" id="confirm-title">Remove this tab?</h2>
+        <p class="dialog__lead" id="confirm-text">
+          The link is removed from your sidebar. You can add it again at any time.
+        </p>
+        <div class="dialog__actions">
+          <button class="btn btn--ghost" type="button" id="confirm-cancel">Cancel</button>
+          <button class="btn btn--danger" type="button" id="confirm-remove">Remove</button>
+        </div>
+      </div>
+    </dialog>
+
+    <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

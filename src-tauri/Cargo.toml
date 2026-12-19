@@ -1,0 +1,36 @@
+[package]
+name = "peripheral-hub"
+version = "0.1.0"
+description = "Dark desktop hub for the Rapoo, LEOBOG, OpenMouse (Logitech & Razer) and OpenHeadset WebHID configurators"
+edition = "2021"
+rust-version = "1.92"
+license = "MIT"
+
+[lib]
+name = "peripheral_hub_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2.8.1", features = [] }
+
+[dependencies]
+# `unstable` enables the multiwebview API (Window::add_child / WebviewBuilder) used to host
+# the remote configurators as native child webviews next to the local shell.
+tauri = { version = "2.13.1", features = ["unstable"] }
+# Used Rust-side only (`tauri_plugin_opener::open_url`) to hand off-site links to the system
+# browser. The plugin is intentionally NOT registered with `.plugin(...)`, so no opener
+# commands are exposed to any webview.
+tauri-plugin-opener = "2.7.3"
+# Custom tab links and the active tab are stored as JSON in the app config directory.
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+# Win32 Job Objects keep the bundled OpenMouse Bridge (and its native-hid helper) tied to the
+# hub process lifetime, even if the hub exits unexpectedly.
+[target.'cfg(target_os = "windows")'.dependencies]
+windows-sys = { version = "0.61", features = [
+  "Win32_Foundation",
+  "Win32_Security",
+  "Win32_System_JobObjects",
+  "Win32_System_Threading",
+] }
