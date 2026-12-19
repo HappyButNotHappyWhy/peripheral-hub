@@ -16,7 +16,8 @@ configurators behind one sidebar.
 Prebuilt Windows installers are attached to
 [GitHub Releases](https://github.com/HappyButNotHappyWhy/peripheral-hub/releases/latest):
 
-1. Download **`Peripheral Hub_0.1.0_x64-setup.exe`** (NSIS installer, recommended) or the `.msi`.
+1. Download **`Peripheral-Hub_0.1.0_x64-setup.exe`** (NSIS installer, recommended) or
+   `Peripheral-Hub_0.1.0_x64_en-US.msi`.
 2. Run the installer and launch **Peripheral Hub** from the Start menu.
 
 End users do **not** need Rust, Visual Studio Build Tools, or Node.js. The app is compiled and
