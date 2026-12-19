@@ -1,23 +1,39 @@
-# Peripheral Hub
+<h1 align="center">Peripheral Hub</h1>
 
-A dark, minimal Windows desktop app (Tauri v2 + WebView2) that puts web-based device
-configurators behind one sidebar.
+<p align="center">
+  <img src="app-icon.png" alt="Peripheral Hub icon" width="128" />
+</p>
 
-| Tab          | Kind       | Loaded page (default)                 |
-| ------------ | ---------- | ------------------------------------- |
-| **Mouse**    | Built-in   | `https://hub.rapoo.com/`              |
-| **Keyboard** | Built-in   | `https://leobog.driveall.cn/#/`       |
-| **Logitech & Razer** | Built-in | `https://control.openmouse.app/`  |
-| **Headset**  | Built-in   | `https://blzkz.github.io/open-headset-control-panel/` |
-| **+ custom** | Your links | anything you add with the **Add driver** button |
+<p align="center">
+  <b>One dark, minimal Windows hub for your web-based mouse, keyboard and headset configurators.</b><br />
+  Native multi-webview shell built with Tauri v2 + WebView2 — real WebHID, real logins, and
+  every configurator pinned to its own origin.
+</p>
+
+<p align="center">
+  <a href="https://github.com/HappyButNotHappyWhy/peripheral-hub/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/HappyButNotHappyWhy/peripheral-hub?style=flat-square&amp;label=release&amp;color=2ea44f" /></a>
+  <a href="https://github.com/HappyButNotHappyWhy/peripheral-hub/releases"><img alt="Total downloads" src="https://img.shields.io/github/downloads/HappyButNotHappyWhy/peripheral-hub/total?style=flat-square&amp;color=2ea44f" /></a>
+  <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-blue?style=flat-square" /></a>
+  <a href="https://tauri.app"><img alt="Built with Tauri v2" src="https://img.shields.io/badge/Tauri-v2-24C8DB?style=flat-square&amp;logo=tauri&amp;logoColor=white" /></a>
+  <img alt="Platform: Windows 10/11" src="https://img.shields.io/badge/platform-Windows%2010%2F11-0078D4?style=flat-square&amp;logo=windows11&amp;logoColor=white" />
+  <img alt="WebHID enabled" src="https://img.shields.io/badge/WebHID-enabled-8b5cf6?style=flat-square" />
+</p>
+
+<p align="center">
+  <a href="https://github.com/HappyButNotHappyWhy/peripheral-hub/releases/latest">
+    <img alt="Download Peripheral Hub for Windows" src="https://img.shields.io/badge/Download-Windows%20installer-2ea44f?style=for-the-badge&amp;logo=windows11&amp;logoColor=white" />
+  </a>
+</p>
+
+---
 
 ## Download and install (no build tools needed)
 
 Prebuilt Windows installers are attached to
 [GitHub Releases](https://github.com/HappyButNotHappyWhy/peripheral-hub/releases/latest):
 
-1. Download **`Peripheral-Hub_0.1.0_x64-setup.exe`** (NSIS installer, recommended) or
-   `Peripheral-Hub_0.1.0_x64_en-US.msi`.
+1. Download **`Peripheral-Hub_0.2.0_x64-setup.exe`** (NSIS installer, recommended) or
+   `Peripheral-Hub_0.2.0_x64_en-US.msi`.
 2. Run the installer and launch **Peripheral Hub** from the Start menu.
 
 End users do **not** need Rust, Visual Studio Build Tools, or Node.js. The app is compiled and
@@ -29,39 +45,62 @@ The only runtime requirement is Windows 10/11 with the **Microsoft Edge WebView2
 automatically if it is missing. Rust, Visual Studio Build Tools, and Node.js are only needed if
 you want to build Peripheral Hub from source (see [Requirements](#requirements-building-from-source)).
 
+## Screenshots
+
+<p align="center">
+  <img src="docs/screenshots/logitech-razer.png" alt="Peripheral Hub showing the Logitech &amp; Razer tab: OpenMouse Control with a Razer Viper V3 HyperSpeed connected over the bundled OpenMouse Bridge." width="860" />
+</p>
+
+<p align="center">
+  <sub><b>Logitech &amp; Razer</b> — OpenMouse Control with the bundled OpenMouse Bridge connected to a Razer Viper V3 HyperSpeed.</sub>
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/headset.png" alt="Peripheral Hub showing the Headset tab with a Logitech G733 connected and the compatibility notice on the Equalizer page." width="860" />
+</p>
+
+<p align="center">
+  <sub><b>Headset</b> — Open Headset Control Panel connected to a Logitech G733, with the G733 equalizer compatibility notice.</sub>
+</p>
+
 ## Features
 
-- **One window, real web configurators:** four built-in tabs — **Mouse** (Rapoo AHUB), **Keyboard**
-  (LEOBOG), **Logitech & Razer** (OpenMouse Control) and **Headset** (Open Headset Control Panel)
-  — each loaded as a real top-level WebView2 page at its own origin, so WebHID device choosers,
-  logins and storage work normally.
-- **Custom links:** add, rename, re-point and remove up to 24 custom configurator tabs, each in
+- 🖥️ **One window, real web configurators:** four built-in tabs — **Mouse** (Rapoo AHUB),
+  **Keyboard** (LEOBOG), **Logitech & Razer** (OpenMouse Control) and **Headset** (Open Headset
+  Control Panel) — each loaded as a real top-level WebView2 page at its own origin, so WebHID
+  device choosers, logins and storage work normally.
+- 🔗 **Custom links:** add, rename, re-point and remove up to 24 custom configurator tabs, each in
   its own isolated native webview; every tab (built-ins included) can be renamed or repointed,
   and built-ins can be restored to their defaults.
-- **Bundled OpenMouse Bridge:** the official portable OpenMouse Bridge 1.0.5 (Windows x64) ships
+- 🧩 **Bundled OpenMouse Bridge:** the official portable OpenMouse Bridge 1.0.5 (Windows x64) ships
   inside the app and starts headlessly with Peripheral Hub, so protected Razer mice work without a
   separate installer, tray icon or Windows startup entry. It stops with the hub (even on a crash,
   via a kill-on-close Job Object), preserves its settings between launches, and is restarted if it
   exits early when the Logitech & Razer tab is selected or reloaded.
-- **G733 compatibility fix:** a small Headset-tab shim catches the known G733 firmware
+- 🎧 **G733 compatibility fix:** a small Headset-tab shim catches the known G733 firmware
   `INVALID_ARGUMENT` equalizer-write rejection, hides the scary error toast, and disables the
   Equalizer page with a clear notice while battery, sidetone and lighting keep working.
-- **Security by default:** every remote webview is pinned to its configured origin host+port
+- 🔒 **Security by default:** every remote webview is pinned to its configured origin host+port
   (HTTPS never downgrades to HTTP); off-origin links and `target="_blank"` open in the system
   browser; remote pages receive no Tauri IPC; WebView2 permissions are denied except
   clipboard-read and autoplay; modal dialogs hide native webviews so they never paint over them.
-- **Polished desktop UX:** dark theme, responsive compact sidebar, keyboard-navigable tab list,
+- ✨ **Polished desktop UX:** dark theme, responsive compact sidebar, keyboard-navigable tab list,
   loading overlay with a fallback timer, reload button, WebHID status badge, toasts, and persisted
   settings (`tabs.json`, BOM-tolerant and written atomically).
-- **Reproducible Windows builds:** MIT-licensed source, NSIS installer and MSI bundle for Windows
-  10/11, with third-party licenses and credits documented in
-  [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and [CREDITS.md](CREDITS.md).
+- 📦 **Prebuilt Windows releases:** download the installer and run — no Rust, Visual Studio or
+  Node.js needed. MIT-licensed source, NSIS installer and MSI bundle for Windows 10/11, with
+  third-party licenses and credits documented in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)
+  and [CREDITS.md](CREDITS.md).
 
-Every tab — including the four built-in Mouse, Keyboard, Logitech & Razer and Headset tabs — can
-be renamed and pointed at a different link with its pencil (edit) button. Custom links and
-built-in edits are saved in `<app config dir>\tabs.json`
-(`%APPDATA%\com.peripheralhub.desktop\tabs.json`) together with the last selected tab, so they
-survive restarts.
+### Built-in configurators
+
+| Tab | Default page | What it controls |
+| --- | --- | --- |
+| **Mouse** | [`hub.rapoo.com`](https://hub.rapoo.com/) | Rapoo mice via the Rapoo AHUB web driver |
+| **Keyboard** | [`leobog.driveall.cn`](https://leobog.driveall.cn/#/) | LEOBOG keyboards via the LEOBOG web driver |
+| **Logitech & Razer** | [`control.openmouse.app`](https://control.openmouse.app/) | Logitech and Razer mice via [OpenMouse](https://openmouse.app/), with bundled OpenMouse Bridge for protected Razer HID interfaces |
+| **Headset** | [`blzkz.github.io/open-headset-control-panel`](https://blzkz.github.io/open-headset-control-panel/) | Logitech and other gaming headsets via Open Headset Control Panel Web |
+| **+ custom** | Anything you add | Any web-based configurator, isolated in its own webview |
 
 ### Logitech and Razer mice
 
@@ -102,9 +141,10 @@ headsets from SteelSeries, HyperX, Corsair, Sony, Audeze and other brands. Avail
 depend on the model: sidetone, 10-band equalizer, RGB lighting, battery voltage / charging,
 auto power-off, microphone options and chat mix where the hardware exposes them.
 
-Click **Connect headset** and pick your headset in the native WebView2 device chooser. On this
-PC the connected G733 (`046d:0b1f`) is detected over HID++ 4.2 and exposes battery (ADC `0x1f20`),
-sidetone (`0x8300`), 10-band equalizer (`0x8310`) and RGB lighting (`0x8070`).
+Click **Connect headset** and pick your headset in the native WebView2 device chooser. On the
+development machine the connected G733 (`046d:0b1f`) is detected over HID++ 4.2 and exposes
+battery (ADC `0x1f20`), sidetone (`0x8300`), 10-band equalizer (`0x8310`) and RGB lighting
+(`0x8070`).
 
 Notes:
 
@@ -122,6 +162,12 @@ Notes:
   fully functional. The script is a no-op if the Headset tab points at another site.
 - Like OpenMouse, Open Headset runs entirely in the page over WebHID; headsets do not need the
   OpenMouse Bridge helper.
+
+Every tab — including the four built-in Mouse, Keyboard, Logitech & Razer and Headset tabs — can
+be renamed and pointed at a different link with its pencil (edit) button. Custom links and
+built-in edits are saved in `<app config dir>\tabs.json`
+(`%APPDATA%\com.peripheralhub.desktop\tabs.json`) together with the last selected tab, so they
+survive restarts.
 
 ## Tabs and custom links
 
@@ -315,6 +361,8 @@ typed into the edit dialog) are inserted with `textContent`, never as HTML.
 ├─ THIRD_PARTY_NOTICES.md      Third-party components, licenses, source links, trademarks
 ├─ CREDITS.md                  Credits and protocol references
 ├─ licenses/                   Copies of MIT / Apache-2.0 / AGPL-3.0 / OFL-1.1 texts
+├─ docs/
+│  └─ screenshots/             README screenshots (logitech-razer.png, headset.png)
 ├─ src/
 │  ├─ main.js                  Tab rendering, add/edit/remove dialogs, reload, layout + Tauri bridge
 │  └─ styles.css               Dark theme, tab list, dialog/toast styles, compact sidebar

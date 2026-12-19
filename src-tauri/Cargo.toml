@@ -1,6 +1,6 @@
 [package]
 name = "peripheral-hub"
-version = "0.1.0"
+version = "0.2.0"
 description = "Dark desktop hub for the Rapoo, LEOBOG, OpenMouse (Logitech & Razer) and OpenHeadset WebHID configurators"
 edition = "2021"
 rust-version = "1.92"
