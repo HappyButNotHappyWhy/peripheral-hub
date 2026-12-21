@@ -59,7 +59,7 @@
                 <path d="M20 4v5h-5" />
               </svg>
             </button>
-            <span class="sidebar__version">v0.2.0</span>
+            <span class="sidebar__version">v0.4.0</span>
           </span>
         </footer>
       </aside>
@@ -80,6 +80,119 @@
             The Rapoo configurator will appear in this area once it has loaded.
           </p>
         </div>
+
+        <!--
+          Local Settings screen. It is drawn by the shell webview itself (no remote page), so
+          Rust hides every remote webview while the Settings tab is selected and this panel is
+          revealed through `.stage[data-active='settings']`.
+        -->
+        <section class="settings" id="settings-panel" aria-label="Peripheral Hub settings" tabindex="-1">
+          <div class="settings__inner">
+            <header class="settings__head">
+              <h1 class="settings__title">Settings</h1>
+              <p class="settings__sub">Hub options stored on this computer. Nothing here is sent anywhere.</p>
+            </header>
+
+            <div class="settings__group">
+              <span class="settings__group-label">Appearance</span>
+              <div class="themes" id="theme-row" role="group" aria-label="Color theme"></div>
+              <p class="settings__sub">
+                Themes restyle the hub chrome (sidebar, dialogs, cards). The embedded
+                configurator pages keep their own look.
+              </p>
+            </div>
+
+            <div class="settings__group">
+              <span class="settings__group-label">Window</span>
+
+              <label class="setting" for="set-close-to-tray">
+                <span class="setting__text">
+                  <span class="setting__name">Close to system tray</span>
+                  <span class="setting__hint">
+                    The close button hides Peripheral Hub to the tray instead of quitting, so the
+                    bundled OpenMouse Bridge keeps applying your mouse profiles in the background.
+                    Right-click the tray icon to quit for real.
+                  </span>
+                </span>
+                <input class="switch" type="checkbox" id="set-close-to-tray" role="switch" />
+              </label>
+
+              <label class="setting" for="set-autostart">
+                <span class="setting__text">
+                  <span class="setting__name">Open on sign-in</span>
+                  <span class="setting__hint">
+                    Start Peripheral Hub automatically when you sign in to Windows so mouse and
+                    game profiles are ready before you open a tab.
+                  </span>
+                </span>
+                <input class="switch" type="checkbox" id="set-autostart" role="switch" />
+              </label>
+            </div>
+
+            <div class="settings__group">
+              <span class="settings__group-label">OpenMouse Bridge</span>
+
+              <div class="setting setting--status">
+                <span class="setting__text">
+                  <span class="setting__name">Status</span>
+                  <span class="setting__hint">
+                    The helper the Logitech &amp; Razer tab uses for protected Razer interfaces.
+                    It starts with the hub and restarts itself if it ever exits.
+                  </span>
+                </span>
+                <span class="bridge-state" id="bridge-state" data-state="checking">
+                  <span class="bridge-state__dot" aria-hidden="true"></span>
+                  <span class="bridge-state__text" id="bridge-state-text">Checking&hellip;</span>
+                </span>
+              </div>
+
+              <div class="setting setting--status">
+                <span class="setting__text">
+                  <span class="setting__name">Auto-apply</span>
+                  <span class="setting__hint">
+                    Changes on the Logitech &amp; Razer tab are written to the mouse automatically
+                    once you stop adjusting them; you do not need to press &ldquo;Apply changes&rdquo;.
+                  </span>
+                </span>
+                <span class="pill" id="autoapply-state">On</span>
+              </div>
+            </div>
+
+            <div class="settings__group">
+              <span class="settings__group-label">What&rsquo;s new</span>
+              <div class="changelog">
+                <article class="release">
+                  <h3 class="release__ver">0.4.0 <span class="release__tag">latest</span></h3>
+                  <ul class="release__list">
+                    <li><b>Themes.</b> Five dark color themes (Slate, Ocean, Violet, Ember, High&nbsp;Contrast) in the Appearance section above. The tray icon and new pages adopt your theme.</li>
+                    <li><b>Auto-apply, refined.</b> The Logitech &amp; Razer shim re-checks its note after the page re-renders, and restores repaint correctly after closing to the tray.</li>
+                    <li><b>Fixes &amp; performance.</b> Editing a tab&rsquo;s link no longer dismisses the loading screen early; re-clicking the current tab and window resizes do far less native work.</li>
+                  </ul>
+                </article>
+                <article class="release release--past">
+                  <h3 class="release__ver">0.3.0</h3>
+                  <ul class="release__list">
+                    <li><b>Settings tab</b> with close-to-tray, open-on-sign-in and live OpenMouse Bridge status.</li>
+                    <li><b>System tray.</b> Closing hides to the tray (Bridge keeps applying profiles); click or menu restores; tray&nbsp;&rarr;&nbsp;Quit exits.</li>
+                    <li>Single-instance: relaunching restores the hidden window instead of opening a second hub.</li>
+                    <li><b>Auto-apply for Logitech &amp; Razer</b> plus Bridge hybrid mode, so mouse settings write without pressing &ldquo;Apply changes&rdquo;.</li>
+                  </ul>
+                </article>
+                <article class="release release--past">
+                  <h3 class="release__ver">0.2.0</h3>
+                  <ul class="release__list">
+                    <li>Multi-webview shell for Rapoo, LEOBOG, OpenMouse and OpenHeadset, with a bundled OpenMouse Bridge and custom tabs.</li>
+                  </ul>
+                </article>
+              </div>
+            </div>
+
+            <footer class="settings__foot">
+              Peripheral Hub v<span id="settings-version">0.4.0</span> &middot;
+              settings live in <code>%APPDATA%\com.peripheralhub.desktop\tabs.json</code>
+            </footer>
+          </div>
+        </section>
       </main>
     </div>
 

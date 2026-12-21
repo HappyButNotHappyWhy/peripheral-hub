@@ -6,15 +6,19 @@ import { listen } from '@tauri-apps/api/event';
  * Peripheral Hub — local shell script.
  *
  * This page runs inside the local `main` webview. It owns the sidebar (including user-added
- * custom tabs) and the placeholder stage, and talks to Rust through these commands:
- *   - `list_tabs`        returns built-in + custom tabs and the persisted active tab
- *   - `show_tab`         reveals the chosen remote webview (hiding all others) and focuses it
+ * custom tabs), the local Settings screen and the placeholder stage, and talks to Rust through
+ * these commands:
+ *   - `list_tabs`        returns built-in + custom tabs, the persisted active tab and the settings
+ *   - `show_tab`         reveals the chosen remote webview (hiding all others) and focuses it;
+ *                        for `settings` it hides every remote webview so this panel shows
  *   - `layout_webviews`  positions every remote webview over the stage rectangle
  *   - `add_tab`          creates + persists a custom link tab
  *   - `edit_tab`         edits any tab's name/URL and persists it
  *   - `remove_tab`       closes + forgets a custom link tab
  *   - `reload_tab`       reloads a tab's page
  *   - `set_overlay`      hides remote webviews while a shell dialog is open
+ *   - `save_settings`    persists the Settings switches (+ Windows sign-in entry)
+ *   - `bridge_status`    whether OpenMouse Bridge is listening (Settings tab pill)
  *
  * The remote pages themselves are NOT iframed or proxied; each one loads directly in its own
  * native WebView2 webview so WebHID (`navigator.hid`) and logins work normally.
@@ -63,6 +67,21 @@ const BUILTIN_TABS = [
   },
 ];
 
+// The Settings tab is appended by the Rust shell after the built-ins and custom links; it is
+// always last, has no URL, and cannot be edited or removed.
+const SETTINGS_KEY = 'settings';
+const SETTINGS_TAB = {
+  key: SETTINGS_KEY,
+  kind: SETTINGS_KEY,
+  title: 'Settings',
+  brand: 'Local',
+  url: '',
+  removable: false,
+  modified: false,
+};
+const withSettings = (list) =>
+  list.filter((tab) => tab.key !== SETTINGS_KEY).concat(SETTINGS_TAB);
+
 // Original name/link of the built-in tabs, for the "Restore default" button.
 const BUILTIN_DEFAULTS = {
   mouse: { title: 'Mouse', url: 'https://hub.rapoo.com/' },
@@ -87,6 +106,7 @@ const BUILTIN_ACCENTS = {
   keyboard: '#3ddbb0',
   logitech: '#00b8fc',
   headset: '#c084fc',
+  settings: '#8b93a5',
 };
 
 const ICONS = {
@@ -94,6 +114,7 @@ const ICONS = {
   keyboard: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="5.5" width="19" height="13" rx="3" /><path d="M6.5 10h.01M10.2 10h.01M13.8 10h.01M17.5 10h.01" stroke-width="2.4" /><path d="M8 14.3h8" /></svg>`,
   logitech: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="3" width="12" height="18" rx="6" /><path d="M12 3v7M6 10h12" /><path d="M8.6 6.7h.01M15.4 6.7h.01" stroke-width="2.4" /></svg>`,
   headset: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 14v-2a8 8 0 0 1 16 0v2" /><rect x="3" y="13" width="4" height="7" rx="2" /><rect x="17" y="13" width="4" height="7" rx="2" /><path d="M20 19v.5a2 2 0 0 1-2 1.5h-4" /></svg>`,
+  settings: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h10M18 7h2M4 12h2M10 12h10M4 17h7M15 17h5" /><circle cx="16" cy="7" r="2" /><circle cx="8" cy="12" r="2" /><circle cx="13" cy="17" r="2" /></svg>`,
   custom: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3c2.6 2.7 3.9 5.7 3.9 9s-1.3 6.3-3.9 9c-2.6-2.7-3.9-5.7-3.9-9S9.4 5.7 12 3Z" /></svg>`,
 };
 
@@ -134,6 +155,11 @@ const confirmCancel = document.getElementById('confirm-cancel');
 const confirmRemove = document.getElementById('confirm-remove');
 
 const toastEl = document.getElementById('toast');
+
+const traySwitch = document.getElementById('set-close-to-tray');
+const autostartSwitch = document.getElementById('set-autostart');
+const bridgeStateEl = document.getElementById('bridge-state');
+const bridgeStateText = document.getElementById('bridge-state-text');
 
 /* -------------------------------------------------------------------------- */
 /* Shell state                                                                */
@@ -369,6 +395,14 @@ function buildTabRow(tab) {
   button.addEventListener('keydown', onTabKeydown);
   row.append(button);
 
+  // The Settings tab is fixed hub UI: no edit/remove actions, nothing to restore.
+  if (tab.kind === SETTINGS_KEY) {
+    row.classList.add('tab-row--local');
+    tabRowByKey.set(tab.key, row);
+    tabButtonByKey.set(tab.key, button);
+    return row;
+  }
+
   row.classList.add('tab-row--editable');
   if (tab.removable) row.classList.add('tab-row--removable');
 
@@ -427,6 +461,8 @@ function syncSelection() {
   }
   const active = tabByKey(activeKey);
   if (!active) return;
+  // Settings is local UI: nothing to reload.
+  reloadBtn.disabled = active.key === SETTINGS_KEY;
   stage.dataset.active = active.key;
   stage.style.setProperty('--stage-accent', accentFor(active));
   stage.setAttribute('aria-labelledby', `tab-${active.key}`);
@@ -447,7 +483,8 @@ function selectTab(key, { focusTab = false } = {}) {
   hintEl.textContent = inTauri ? readyHint(tab) : PREVIEW_HINT;
 
   // Show the spinner only until this page is known to be ready, with a short fallback so it
-  // can never stay stuck.
+  // can never stay stuck. Settings is local UI: it is always instantly ready.
+  if (key === SETTINGS_KEY) loadedTabs.add(key);
   if (loadedTabs.has(key)) {
     stage.dataset.ready = 'true';
   } else {
@@ -457,6 +494,9 @@ function selectTab(key, { focusTab = false } = {}) {
 
   if (focusTab) tabButtonByKey.get(key)?.focus();
   tabRowByKey.get(key)?.scrollIntoView({ block: 'nearest' });
+
+  // Start/stop the Bridge status poll based on whether the Settings tab is visible.
+  syncBridgePolling();
 
   // Rust records the active tab. Once the stage has been measured it also shows and focuses
   // that page; before the first layout pass this is a no-op.
@@ -661,7 +701,10 @@ async function submitTabForm(event) {
       showToast(`Saved ${updated.title}.`);
     } else {
       const info = await invoke('add_tab', { title: titleInput.value, url: check.url });
-      tabs.push(info);
+      // Keep the Settings tab pinned to the bottom of the sidebar.
+      const settingsIndex = tabs.findIndex((tab) => tab.key === SETTINGS_KEY);
+      if (settingsIndex >= 0) tabs.splice(settingsIndex, 0, info);
+      else tabs.push(info);
       renderTabs();
       editingKey = null;
       closeDialog(addDialog);
@@ -742,7 +785,7 @@ async function reloadActive() {
     return;
   }
   const key = activeKey;
-  if (!tabByKey(key)) return;
+  if (!tabByKey(key) || key === SETTINGS_KEY) return;
 
   loadedTabs.delete(key);
   clearFallback(key);
@@ -774,30 +817,210 @@ function initHidBadge() {
 }
 
 /* -------------------------------------------------------------------------- */
+/* Settings tab controls (local UI)                                           */
+/* -------------------------------------------------------------------------- */
+
+// Must stay in sync with `THEMES` in src-tauri/src/lib.rs and the `html[data-theme]` blocks
+// and `.theme-card__chip--*` swatches in src/styles.css.
+const THEMES = [
+  { id: 'slate', name: 'Slate' },
+  { id: 'ocean', name: 'Ocean' },
+  { id: 'violet', name: 'Violet' },
+  { id: 'ember', name: 'Ember' },
+  { id: 'contrast', name: 'Contrast' },
+];
+const THEME_IDS = THEMES.map((theme) => theme.id);
+// Sync cache so the very first paint already uses the right colors (list_tabs is async).
+const THEME_STORAGE_KEY = 'peripheral-hub-theme';
+const DEFAULT_SETTINGS = { closeToTray: true, autostartEnabled: false, theme: 'slate' };
+
+// Latest snapshot from Rust; the controls revert to this if a save fails.
+let hubSettings = { ...DEFAULT_SETTINGS };
+let bridgeTimer = 0;
+
+const themeRow = document.getElementById('theme-row');
+
+function storedTheme() {
+  try {
+    const saved = localStorage.getItem(THEME_STORAGE_KEY);
+    return THEME_IDS.includes(saved) ? saved : DEFAULT_SETTINGS.theme;
+  } catch {
+    return DEFAULT_SETTINGS.theme;
+  }
+}
+
+// Apply immediately at module load, before the first paint waits on IPC.
+function applyTheme(id) {
+  const theme = THEME_IDS.includes(id) ? id : 'slate';
+  document.documentElement.dataset.theme = theme;
+  try {
+    localStorage.setItem(THEME_STORAGE_KEY, theme);
+  } catch {
+    // Private mode / storage blocked: the in-memory theme still works.
+  }
+  for (const card of themeRow.querySelectorAll('.theme-card')) {
+    const active = card.dataset.themeId === theme;
+    card.classList.toggle('is-active', active);
+    card.setAttribute('aria-pressed', String(active));
+  }
+}
+
+function buildThemeRow() {
+  const fragment = document.createDocumentFragment();
+  for (const theme of THEMES) {
+    const card = document.createElement('button');
+    card.className = 'theme-card';
+    card.type = 'button';
+    card.dataset.themeId = theme.id;
+    card.setAttribute('aria-pressed', 'false');
+    const chip = document.createElement('span');
+    chip.className = `theme-card__chip theme-card__chip--${theme.id}`;
+    chip.setAttribute('aria-hidden', 'true');
+    const name = document.createElement('span');
+    name.textContent = theme.name;
+    card.append(chip, name);
+    card.addEventListener('click', () => {
+      if (hubSettings.theme !== theme.id) {
+        handleSettingChange({ ...hubSettings, theme: theme.id });
+      }
+    });
+    fragment.append(card);
+  }
+  themeRow.replaceChildren(fragment);
+}
+
+function setBridgeStatus(state, text) {
+  bridgeStateEl.dataset.state = state;
+  bridgeStateText.textContent = text;
+}
+
+function paintSettingsControls() {
+  traySwitch.checked = hubSettings.closeToTray;
+  autostartSwitch.checked = hubSettings.autostartEnabled;
+  applyTheme(hubSettings.theme);
+}
+
+async function refreshBridgeStatus() {
+  if (!inTauri) {
+    setBridgeStatus('checking', 'Unavailable in preview');
+    return;
+  }
+  let running = false;
+  try {
+    running = await invoke('bridge_status');
+  } catch (error) {
+    console.error('bridge_status failed:', error);
+  }
+  setBridgeStatus(
+    running ? 'up' : 'down',
+    running ? 'Running' : 'Not running (open the tab)',
+  );
+}
+
+// Poll only while the Settings tab is visible so the pill stays honest without background work.
+function syncBridgePolling() {
+  const visible = activeKey === SETTINGS_KEY;
+  if (visible && !bridgeTimer) {
+    refreshBridgeStatus();
+    bridgeTimer = setInterval(refreshBridgeStatus, 3000);
+  } else if (!visible && bridgeTimer) {
+    clearInterval(bridgeTimer);
+    bridgeTimer = 0;
+  }
+}
+
+// Optimistically paints the new state (switches + theme), persists it, and reverts on failure.
+async function handleSettingChange(nextSettings) {
+  const previous = hubSettings;
+  hubSettings = nextSettings;
+  paintSettingsControls();
+  if (!inTauri) {
+    hubSettings = previous;
+    paintSettingsControls();
+    showToast(ADD_PREVIEW_HINT);
+    return;
+  }
+  try {
+    await invoke('save_settings', {
+      closeToTray: nextSettings.closeToTray,
+      // Only send an autostart intent when it actually differs from the live system state.
+      autostart:
+        nextSettings.autostartEnabled === previous.autostartEnabled
+          ? null
+          : nextSettings.autostartEnabled,
+      theme: nextSettings.theme,
+    });
+    const label = THEMES.find((theme) => theme.id === nextSettings.theme)?.name;
+    showToast(
+      nextSettings.theme !== previous.theme ? `${label} theme applied.` : 'Setting saved.',
+    );
+  } catch (error) {
+    hubSettings = previous;
+    paintSettingsControls();
+    console.error('save_settings failed:', error);
+    showToast('Could not save that setting.');
+  }
+}
+
+traySwitch.addEventListener('change', () => {
+  handleSettingChange({ ...hubSettings, closeToTray: traySwitch.checked });
+});
+
+autostartSwitch.addEventListener('change', () => {
+  handleSettingChange({ ...hubSettings, autostartEnabled: autostartSwitch.checked });
+});
+
+/* -------------------------------------------------------------------------- */
 /* Boot                                                                       */
 /* -------------------------------------------------------------------------- */
 
 async function loadTabs() {
-  if (!inTauri) return { tabs: BUILTIN_TABS.map((tab) => ({ ...tab })), active: 'mouse' };
+  if (!inTauri) {
+    return {
+      tabs: withSettings(BUILTIN_TABS.map((tab) => ({ ...tab }))),
+      active: 'mouse',
+      settings: { ...DEFAULT_SETTINGS, theme: storedTheme() },
+      autostartEnabled: false,
+    };
+  }
   try {
     return await invoke('list_tabs');
   } catch (error) {
     console.error('list_tabs failed:', error);
     showToast('Could not load your sidebar; showing built-in tabs only.');
-    return { tabs: BUILTIN_TABS.map((tab) => ({ ...tab })), active: 'mouse' };
+    return {
+      tabs: withSettings(BUILTIN_TABS.map((tab) => ({ ...tab }))),
+      active: 'mouse',
+      settings: { ...DEFAULT_SETTINGS, theme: storedTheme() },
+      autostartEnabled: false,
+    };
   }
 }
 
 async function boot() {
   initHidBadge();
 
+  // Paint the last known theme before anything async can delay the first frame.
+  applyTheme(storedTheme());
+
   // Subscribe before the first `show_tab` so a fast page load is caught; Rust also reports
   // already-loaded hubs in the `show_tab` reply and the fallback timer covers any gap.
   await listenForHubLoads();
 
   const snapshot = await loadTabs();
-  tabs = Array.isArray(snapshot?.tabs) && snapshot.tabs.length ? snapshot.tabs : BUILTIN_TABS;
+  tabs = Array.isArray(snapshot?.tabs) && snapshot.tabs.length
+    ? withSettings(snapshot.tabs)
+    : withSettings(BUILTIN_TABS.map((tab) => ({ ...tab })));
   activeKey = tabs.some((tab) => tab.key === snapshot?.active) ? snapshot.active : 'mouse';
+  hubSettings = {
+    closeToTray: snapshot?.settings?.closeToTray !== false,
+    autostartEnabled: snapshot?.autostartEnabled === true,
+    theme: THEME_IDS.includes(snapshot?.settings?.theme)
+      ? snapshot.settings.theme
+      : storedTheme(),
+  };
+  buildThemeRow();
+  paintSettingsControls();
 
   renderTabs();
 

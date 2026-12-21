@@ -58,7 +58,8 @@ Headset Control Panel page; it does not copy code from that project.
 
 | Component | License | Source |
 | --- | --- | --- |
-| Tauri (`tauri`, `tauri-build`, `tauri-plugin-opener`, `wry`, `tao`, etc.) | MIT OR Apache-2.0 | <https://github.com/tauri-apps/tauri> |
+| Tauri (`tauri`, `tauri-build`, `tauri-plugin-opener`, `tauri-plugin-autostart`,
+`tauri-plugin-single-instance`, `wry`, `tao`, etc.) | MIT OR Apache-2.0 | <https://github.com/tauri-apps/tauri> |
 | `serde` / `serde_json` | MIT OR Apache-2.0 | <https://github.com/serde-rs/serde> |
 | `windows-sys` | MIT OR Apache-2.0 | <https://github.com/microsoft/windows-rs> |
 | Vite | MIT | <https://github.com/vitejs/vite> |

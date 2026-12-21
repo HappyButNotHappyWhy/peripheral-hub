@@ -6,16 +6,23 @@
 //! (Tauri's `unstable` multiwebview API):
 //!
 //! * `main`     – local Vite UI (sidebar + stage placeholder). Covers the whole client area,
-//!                auto-resizes with the window, and is the only webview holding Tauri IPC access.
+//!   auto-resizes with the window, and is the only webview holding Tauri IPC access.
 //! * `mouse`    – built-in tab, default <https://hub.rapoo.com/>. Editable (name + URL).
 //! * `keyboard` – built-in tab, default <https://leobog.driveall.cn/#/>. Editable (name + URL).
 //! * `logitech` – built-in tab, default <https://control.openmouse.app/> (OpenMouse configurator
-//!                for Logitech and Razer mice; on Chromium 153+ most Razer models also need the
-//!                OpenMouse Bridge helper running). Editable (name + URL).
+//!   for Logitech and Razer mice; on Chromium 153+ most Razer models also need the
+//!   OpenMouse Bridge helper running, and the hub injects its auto-apply shim so staged
+//!   changes flash to the mouse without a click). Editable (name + URL).
 //! * `headset`  – built-in tab, default <https://blzkz.github.io/open-headset-control-panel/>
-//!                (Open Headset Control Panel WebHID configurator for Logitech headsets and
-//!                other gaming headsets). Editable (name + URL).
+//!   (Open Headset Control Panel WebHID configurator for Logitech headsets and
+//!   other gaming headsets). Editable (name + URL).
+//! * `settings` – built-in tab, rendered by the local shell itself (not a webview): close-to-tray
+//!   and sign-in switches plus OpenMouse Bridge status. Always last in the sidebar.
 //! * `hub-N`    – user-added links. Editable and removable.
+//!
+//! Closing the window hides the hub to the system tray (Settings switch, on by default) so the
+//! bundled OpenMouse Bridge keeps applying mouse profiles in the background; the tray menu or a
+//! tray click restores it, and tray → Quit stops the hub and the Bridge.
 //!
 //! Every remote page is loaded as a real top-level page in its own native WebView2 webview —
 //! never in an iframe — so logins, storage and WebHID (`navigator.hid`) device choosers work.
@@ -52,8 +59,9 @@ use tauri::{
     },
     window::Color,
     AppHandle, Emitter, EventTarget, LogicalPosition, LogicalSize, Manager, PhysicalPosition,
-    PhysicalSize, State, Theme, Url, Webview, WebviewUrl, Wry,
+    PhysicalSize, State, Theme, Url, Webview, WebviewUrl, WindowEvent, Wry,
 };
+use tauri_plugin_autostart::ManagerExt as AutolaunchManagerExt;
 
 /// Label of the native window that hosts every webview.
 const WINDOW_LABEL: &str = "main";
@@ -65,8 +73,16 @@ const MOUSE_KEY: &str = "mouse";
 const KEYBOARD_KEY: &str = "keyboard";
 const LOGITECH_KEY: &str = "logitech";
 const HEADSET_KEY: &str = "headset";
+/// The Settings tab is local shell UI, not a remote webview; it is appended to the tab list
+/// after the built-ins and custom links and excluded from every webview operation.
+const SETTINGS_KEY: &str = "settings";
 /// Display order of the built-in tabs; they always stay first in the sidebar.
 const BUILTIN_KEYS: [&str; 4] = [MOUSE_KEY, KEYBOARD_KEY, LOGITECH_KEY, HEADSET_KEY];
+
+/// System tray identity (close-to-tray) and its menu item ids.
+const TRAY_ID: &str = "hub-tray";
+const TRAY_SHOW_ID: &str = "tray-show";
+const TRAY_QUIT_ID: &str = "tray-quit";
 
 /// Default start pages of the built-in tabs.
 const RAPOO_URL: &str = "https://hub.rapoo.com/";
@@ -82,6 +98,12 @@ const OPENHEADSET_URL: &str = "https://blzkz.github.io/open-headset-control-pane
 /// Compatibility shim for Open Headset Control Panel Web (injected only into the `headset`
 /// webview as a document-start script; a no-op on any other origin).
 const HEADSET_COMPAT_SCRIPT: &str = include_str!("headset_compat.js");
+/// Auto-apply shim for OpenMouse Control (injected only into the `logitech` webview as a
+/// document-start script; a no-op on any other origin). OpenMouse stages every device change
+/// behind an "Apply changes" bar and writes nothing until it is clicked; the shim clicks it
+/// automatically once changes settle, so Razer and Logitech mice update live and Bridge keeps
+/// its default profile in sync for hybrid-mode auto-apply.
+const OPENMOUSE_COMPAT_SCRIPT: &str = include_str!("openmouse_compat.js");
 const RAPOO_BRAND: &str = "Rapoo";
 const LEOBOG_BRAND: &str = "LEOBOG";
 const OPENMOUSE_BRAND: &str = "OpenMouse";
@@ -180,6 +202,53 @@ impl StoredOverrides {
     }
 }
 
+/// User-facing hub options shown on the Settings tab, persisted in `tabs.json`.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Settings {
+    /// Close button hides the window to the system tray instead of quitting, so the bundled
+    /// OpenMouse Bridge keeps applying mouse profiles in the background.
+    #[serde(default = "default_close_to_tray")]
+    close_to_tray: bool,
+    /// Shell color theme id (`slate`, `ocean`, `violet`, `ember`, `contrast`).
+    #[serde(default = "default_theme")]
+    theme: String,
+}
+
+/// Themes offered on the Settings tab. Must stay in sync with `THEMES` in `src/main.js` and the
+/// `:root[data-theme=...]` blocks in `src/styles.css`.
+const THEMES: [&str; 5] = ["slate", "ocean", "violet", "ember", "contrast"];
+
+fn default_close_to_tray() -> bool {
+    // Trays are what peripheral companion apps do; opt out on the Settings tab.
+    true
+}
+
+fn default_theme() -> String {
+    "slate".to_string()
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            close_to_tray: default_close_to_tray(),
+            theme: default_theme(),
+        }
+    }
+}
+
+/// `--bg` of each theme in `src/styles.css`, so webviews created while a theme is active are
+/// born with the matching color and never flash a different one.
+fn background_for_theme(theme: &str) -> Color {
+    match theme {
+        "ocean" => Color(8, 18, 32, 255),
+        "violet" => Color(13, 9, 24, 255),
+        "ember" => Color(20, 13, 10, 255),
+        "contrast" => Color(0, 0, 0, 255),
+        _ => BACKGROUND,
+    }
+}
+
 /// Contents of `<app config dir>/tabs.json`.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 struct StoredConfig {
@@ -189,6 +258,8 @@ struct StoredConfig {
     overrides: StoredOverrides,
     #[serde(default = "default_active")]
     active: String,
+    #[serde(default)]
+    settings: Settings,
 }
 
 fn default_active() -> String {
@@ -201,6 +272,7 @@ impl Default for StoredConfig {
             tabs: Vec::new(),
             overrides: StoredOverrides::default(),
             active: default_active(),
+            settings: Settings::default(),
         }
     }
 }
@@ -210,6 +282,22 @@ impl Default for StoredConfig {
 struct Snapshot {
     tabs: Vec<TabInfo>,
     active: String,
+    settings: Settings,
+    /// Live state of the Windows sign-in entry, read from the system.
+    autostart_enabled: bool,
+}
+
+/// The Settings tab entry shown last in the sidebar. Local shell UI, so no webview and URL.
+fn settings_tab() -> TabInfo {
+    TabInfo {
+        key: SETTINGS_KEY.to_string(),
+        title: "Settings".to_string(),
+        brand: "Local".to_string(),
+        url: String::new(),
+        kind: SETTINGS_KEY.to_string(),
+        removable: false,
+        modified: false,
+    }
 }
 
 fn default_title(key: &str) -> &'static str {
@@ -364,12 +452,23 @@ struct HubStateInner {
     /// True while a shell modal (add / edit / remove dialog) covers the window: remote webviews
     /// stay hidden so they cannot sit on top of the dialog.
     overlay: bool,
+    /// Persisted user options shown on the Settings tab.
+    settings: Settings,
+    /// Label currently revealed on the stage (`Some(SETTINGS_KEY)` = remote pages hidden). Lets
+    /// `reveal_active` skip the whole show / repaint / hide-others / focus dance when nothing
+    /// about visibility actually changed (re-clicking a tab, resize ticks, overlay close).
+    revealed: Option<String>,
 }
 
 impl HubStateInner {
-    /// All remote webview labels in sidebar order.
+    /// All remote webview labels in sidebar order. The Settings tab is shell UI and has no
+    /// webview, so it is excluded from every webview operation.
     fn labels(&self) -> Vec<String> {
-        self.tabs.iter().map(|tab| tab.key.clone()).collect()
+        self.tabs
+            .iter()
+            .filter(|tab| tab.kind != SETTINGS_KEY)
+            .map(|tab| tab.key.clone())
+            .collect()
     }
 
     fn has_tab(&self, key: &str) -> bool {
@@ -478,6 +577,7 @@ fn persist(app: &AppHandle, state: &HubState) {
                 .collect(),
             overrides,
             active: inner.active.clone(),
+            settings: inner.settings.clone(),
         }
     };
     write_config(app, &snapshot);
@@ -544,9 +644,14 @@ fn open_in_browser(url: &str) {
 // Commands (callable only by the local shell webview)
 // -------------------------------------------------------------------------------------------------
 
-/// Returns every tab (built-ins + custom links) and the persisted active tab key.
+/// Returns every tab (built-ins + custom links + Settings), the persisted active tab, the user
+/// settings, and the live autostart state.
 #[tauri::command]
-fn list_tabs(state: State<'_, HubState>, webview: Webview) -> Result<Snapshot, String> {
+fn list_tabs(
+    app: AppHandle,
+    state: State<'_, HubState>,
+    webview: Webview,
+) -> Result<Snapshot, String> {
     ensure_shell(&webview)?;
     let inner = state.lock()?;
     let active = if inner.has_tab(&inner.active) {
@@ -557,6 +662,8 @@ fn list_tabs(state: State<'_, HubState>, webview: Webview) -> Result<Snapshot, S
     Ok(Snapshot {
         tabs: inner.tabs.clone(),
         active,
+        settings: inner.settings.clone(),
+        autostart_enabled: app.autolaunch().is_enabled().unwrap_or(false),
     })
 }
 
@@ -573,19 +680,23 @@ fn show_tab(
 ) -> Result<bool, String> {
     ensure_shell(&webview)?;
 
-    let (loaded, ready) = {
+    let (loaded, ready, changed) = {
         let mut inner = state.lock()?;
         if !inner.has_tab(&tab) {
             return Err(format!("unknown tab `{tab}`"));
         }
+        let changed = inner.active != tab;
         inner.active = tab.clone();
-        (
-            inner.loaded.contains(&tab),
-            inner.ready && inner.has_bounds && !inner.overlay,
-        )
+        // The Settings tab is the local shell itself, always "ready"; remote tabs report their
+        // recorded PageLoadEvent::Finished state.
+        let loaded = tab == SETTINGS_KEY || inner.loaded.contains(&tab);
+        (loaded, inner.ready && inner.has_bounds && !inner.overlay, changed)
     };
 
-    persist(&app, &state);
+    // Optimization: re-selecting the visible tab must not rewrite tabs.json.
+    if changed {
+        persist(&app, &state);
+    }
 
     if ready {
         reveal_active(&app, &tab)?;
@@ -593,8 +704,13 @@ fn show_tab(
 
     // OpenMouse needs the bundled Bridge helper. `start` is a cheap no-op while our Bridge is
     // still alive (or an external one is listening), and restarts ours if it exited/crashed.
+    // Sync commands run on the UI thread, and `start` does a 200 ms port probe plus file IO, so
+    // it is moved to a worker; setup already started the Bridge once at launch.
     if tab == LOGITECH_KEY {
-        app.state::<BridgeProcess>().start(&app);
+        let handle = app.clone();
+        tauri::async_runtime::spawn(async move {
+            handle.state::<BridgeProcess>().start(&handle);
+        });
     }
 
     Ok(loaded)
@@ -672,6 +788,8 @@ fn set_overlay(
                 let _ = view.hide();
             }
         }
+        // Nothing is revealed while the dialog covers the stage.
+        forget_revealed(&app);
     } else {
         reveal_active(&app, &active)?;
     }
@@ -744,7 +862,13 @@ async fn add_tab(
 
     {
         let mut inner = state.lock()?;
-        inner.tabs.push(info.clone());
+        // Insert before the trailing Settings tab so Settings always stays last.
+        let insert_at = inner
+            .tabs
+            .iter()
+            .position(|tab| tab.key == SETTINGS_KEY)
+            .unwrap_or(inner.tabs.len());
+        inner.tabs.insert(insert_at, info.clone());
         inner.policies.insert(key, policy);
     }
     persist(&app, &state);
@@ -765,6 +889,9 @@ fn edit_tab(
     state: State<'_, HubState>,
 ) -> Result<TabInfo, String> {
     ensure_shell(&webview)?;
+    if key == SETTINGS_KEY {
+        return Err("The Settings tab is part of the hub shell and cannot be edited.".to_string());
+    }
 
     let parsed = normalize_url(&url)?;
     let url_string = parsed.as_str().to_string();
@@ -895,6 +1022,8 @@ async fn remove_tab(
     if let Some(view) = app.get_webview(&key) {
         let _ = view.close();
     }
+    // The closed controller may have been the revealed one.
+    forget_revealed(&app);
 
     persist(&app, &state);
     Ok(new_active)
@@ -910,6 +1039,9 @@ fn reload_tab(
     state: State<'_, HubState>,
 ) -> Result<(), String> {
     ensure_shell(&webview)?;
+    if key == SETTINGS_KEY {
+        return Err("Settings is drawn by the hub itself; it has no page to reload.".to_string());
+    }
 
     let active = {
         let mut inner = state.lock()?;
@@ -929,12 +1061,64 @@ fn reload_tab(
     view.reload()
         .map_err(|error| format!("failed to reload `{key}`: {error}"))?;
     if key == LOGITECH_KEY {
-        app.state::<BridgeProcess>().start(&app);
+        // Same reason as in `show_tab`: keep the port probe off the UI thread.
+        let handle = app.clone();
+        tauri::async_runtime::spawn(async move {
+            handle.state::<BridgeProcess>().start(&handle);
+        });
     }
     if active == key {
         let _ = view.set_focus();
     }
     Ok(())
+}
+
+/// Saves the Settings tab switches. `close_to_tray` and `theme` are persisted in `tabs.json`;
+/// when `autostart` is Some the plugin additionally registers/removes the Windows sign-in entry,
+/// and a failure surfaces to the shell so it can revert the toggle.
+#[tauri::command]
+fn save_settings(
+    close_to_tray: bool,
+    autostart: Option<bool>,
+    theme: Option<String>,
+    webview: Webview,
+    app: AppHandle,
+    state: State<'_, HubState>,
+) -> Result<(), String> {
+    ensure_shell(&webview)?;
+
+    if let Some(enabled) = autostart {
+        let autolaunch = app.autolaunch();
+        let result = if enabled {
+            autolaunch.enable()
+        } else {
+            autolaunch.disable()
+        };
+        result.map_err(|error| format!("could not change the sign-in option: {error}"))?;
+    }
+
+    if let Some(theme) = theme.as_deref() {
+        if !THEMES.contains(&theme) {
+            return Err(format!("unknown theme `{theme}`"));
+        }
+    }
+
+    {
+        let mut inner = state.lock()?;
+        inner.settings.close_to_tray = close_to_tray;
+        if let Some(theme) = theme {
+            inner.settings.theme = theme;
+        }
+    }
+    persist(&app, &state);
+    Ok(())
+}
+
+/// Whether OpenMouse Bridge is listening on its loopback port (Settings tab status dot).
+#[tauri::command]
+fn bridge_status(webview: Webview) -> Result<bool, String> {
+    ensure_shell(&webview)?;
+    Ok(bridge::bridge_is_listening())
 }
 
 // -------------------------------------------------------------------------------------------------
@@ -953,11 +1137,19 @@ fn ensure_shell(webview: &Webview) -> Result<(), String> {
 
 /// Shows and focuses the webview for `key`, then hides every other remote webview, so with any
 /// number of tabs only the active page is ever visible. A no-op while a shell dialog is open.
+/// If `key` is already the revealed page (resize ticks, re-clicks, overlay close), only its
+/// bounds are refreshed instead of replaying the whole controller round trip.
 fn reveal_active(app: &AppHandle, key: &str) -> Result<(), String> {
-    let (labels, bounds, overlay, ready) = {
+    let (labels, bounds, overlay, ready, already) = {
         let state = app.state::<HubState>();
         let inner = state.lock()?;
-        (inner.labels(), inner.bounds, inner.overlay, inner.ready)
+        (
+            inner.labels(),
+            inner.bounds,
+            inner.overlay,
+            inner.ready,
+            inner.revealed.as_deref() == Some(key),
+        )
     };
 
     // Before setup has finished creating every webview there is nothing safe to show yet;
@@ -965,6 +1157,25 @@ fn reveal_active(app: &AppHandle, key: &str) -> Result<(), String> {
     if overlay || !ready {
         return Ok(());
     }
+
+    // The Settings tab is drawn by the local shell webview: hide every remote page so the
+    // stage's own content shows through, then hand focus back to the shell.
+    if key == SETTINGS_KEY {
+        if already {
+            return Ok(());
+        }
+        for label in &labels {
+            if let Some(view) = app.get_webview(label) {
+                let _ = view.hide();
+            }
+        }
+        if let Some(shell) = app.get_webview(SHELL_LABEL) {
+            let _ = shell.set_focus();
+        }
+        mark_revealed(app, key);
+        return Ok(());
+    }
+
     if !labels.iter().any(|label| label == key) {
         return Err(format!("unknown tab `{key}`"));
     }
@@ -972,6 +1183,14 @@ fn reveal_active(app: &AppHandle, key: &str) -> Result<(), String> {
     let show_view = app
         .get_webview(key)
         .ok_or_else(|| format!("webview `{key}` is not available"))?;
+
+    if already {
+        // Same page, new rectangle: a plain bounds update is all WebView2 needs.
+        if let Some(bounds) = bounds {
+            apply_bounds(&show_view, key, bounds)?;
+        }
+        return Ok(());
+    }
 
     // Size the controller while it is still hidden so WebView2 has the right layout before it
     // is shown, then show it, then force a real size change + focus.
@@ -998,7 +1217,27 @@ fn reveal_active(app: &AppHandle, key: &str) -> Result<(), String> {
         .set_focus()
         .map_err(|error| format!("failed to focus `{key}`: {error}"))?;
 
+    mark_revealed(app, key);
     Ok(())
+}
+
+/// Records which page is currently revealed (see `HubStateInner::revealed`).
+fn mark_revealed(app: &AppHandle, key: &str) {
+    let state = app.state::<HubState>();
+    let Ok(mut inner) = state.lock() else {
+        return;
+    };
+    inner.revealed = Some(key.to_string());
+}
+
+/// Invalidates the revealed-page cache (something hid or destroyed the visible webview outside
+/// `reveal_active`, so the next reveal must take the full path).
+fn forget_revealed(app: &AppHandle) {
+    let state = app.state::<HubState>();
+    let Ok(mut inner) = state.lock() else {
+        return;
+    };
+    inner.revealed = None;
 }
 
 /// Sets both position and size on a webview, turning Tauri errors into readable messages.
@@ -1071,28 +1310,50 @@ fn remote_builder(
     policy: Arc<Mutex<NavPolicy>>,
 ) -> WebviewBuilder<Wry> {
     let nav_policy = Arc::clone(&policy);
+    let load_policy = Arc::clone(&policy);
     let win_policy = policy;
     let win_app = app.clone();
     let win_label = label.to_string();
 
+    // Newly created pages are born with the active theme's background color (see
+    // `background_for_theme`), so switching tabs on a themed hub never flashes slate.
+    let background = app
+        .state::<HubState>()
+        .lock()
+        .ok()
+        .map(|inner| background_for_theme(&inner.settings.theme))
+        .unwrap_or(BACKGROUND);
+
     let builder = WebviewBuilder::new(label.to_string(), WebviewUrl::External(url))
-        .background_color(BACKGROUND)
+        .background_color(background)
         // Remote webviews must never steal startup focus; `reveal_active` focuses deliberately.
         .focused(false)
         // Let the vendor pages use native HTML5 drag & drop instead of Tauri's file-drop hook.
         .disable_drag_drop_handler();
     // Open Headset Control Panel throws an INVALID_ARGUMENT toast on G733 firmware that rejects
     // hardware equalizer writes; suppress that known error and disable the EQ page with a note.
-    let builder = if label == HEADSET_KEY {
-        builder.initialization_script(HEADSET_COMPAT_SCRIPT)
-    } else {
-        builder
+    // OpenMouse Control stages every device change behind an "Apply changes" bar; auto-click it.
+    // Both scripts gate themselves on their page's origin, so an edited tab URL disables them.
+    let builder = match label {
+        HEADSET_KEY => builder.initialization_script(HEADSET_COMPAT_SCRIPT),
+        LOGITECH_KEY => builder.initialization_script(OPENMOUSE_COMPAT_SCRIPT),
+        _ => builder,
     };
     builder
         // `PageLoadEvent::Finished` is our reliable "page is ready" signal. Record it for
         // `show_tab`, repaint the page if it is the visible one, and notify the shell.
         .on_page_load(move |webview, payload| {
             if payload.event() != PageLoadEvent::Finished {
+                return;
+            }
+            // `edit_tab` repoints the shared policy before navigating; a Finished event from a
+            // load of the previous URL that was still in flight must not mark the new page as
+            // loaded (that would dismiss the overlay over a blank view).
+            let on_current_origin = load_policy
+                .lock()
+                .map(|policy| policy.allows(payload.url()))
+                .unwrap_or(false);
+            if !on_current_origin {
                 return;
             }
             let key = webview.label().to_string();
@@ -1176,6 +1437,69 @@ fn remote_builder(
 // Application entry point
 // -------------------------------------------------------------------------------------------------
 
+/// Restores the hub window after close-to-tray hid it (tray click, tray menu, second launch).
+fn show_main_window(app: &AppHandle) {
+    let Some(window) = app.get_window(WINDOW_LABEL) else {
+        return;
+    };
+    let _ = window.unminimize();
+    let _ = window.show();
+    let _ = window.set_focus();
+    if let Some(tray) = app.tray_by_id(TRAY_ID) {
+        let _ = tray.set_tooltip(Some("Peripheral Hub"));
+    }
+    // Child controllers can go stale across a hide/show cycle; force a real re-reveal so the
+    // active page repaints immediately instead of sitting blank until the next tab switch.
+    forget_revealed(app);
+    let active = {
+        let state = app.state::<HubState>();
+        state
+            .lock()
+            .ok()
+            .map(|inner| inner.active.clone())
+            .unwrap_or_default()
+    };
+    if !active.is_empty() {
+        let _ = reveal_active(app, &active);
+    }
+}
+
+/// Creates the system tray icon. Left click restores the window; the menu offers Open and
+/// Quit. Quit goes through `app.exit`, which still runs the RunEvent handler that stops the
+/// bundled OpenMouse Bridge.
+fn build_tray(app: &AppHandle) -> tauri::Result<()> {
+    use tauri::menu::{Menu, MenuItem};
+    use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+
+    let open = MenuItem::with_id(app, TRAY_SHOW_ID, "Open Peripheral Hub", true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, TRAY_QUIT_ID, "Quit Peripheral Hub", true, None::<&str>)?;
+    let menu = Menu::with_items(app, &[&open, &quit])?;
+
+    TrayIconBuilder::with_id(TRAY_ID)
+        .menu(&menu)
+        // A left click restores the window; the menu stays on right click.
+        .show_menu_on_left_click(false)
+        .tooltip("Peripheral Hub")
+        .icon(tauri::include_image!("icons/32x32.png"))
+        .on_menu_event(|app, event| match event.id.as_ref() {
+            TRAY_SHOW_ID => show_main_window(app),
+            TRAY_QUIT_ID => app.exit(0),
+            _ => {}
+        })
+        .on_tray_icon_event(|tray, event| {
+            if let TrayIconEvent::Click {
+                button: MouseButton::Left,
+                button_state: MouseButtonState::Up,
+                ..
+            } = event
+            {
+                show_main_window(tray.app_handle());
+            }
+        })
+        .build(app)?;
+    Ok(())
+}
+
 /// Builds and runs the Tauri application.
 ///
 /// # Panics
@@ -1185,9 +1509,53 @@ pub fn run() {
     let app = tauri::Builder::default()
         .manage(HubState::default())
         .manage(BridgeProcess::default())
+        // With close-to-tray the hub regularly runs with a hidden window; a second launch of
+        // the shortcut must restore that window instead of starting a second hub.
+        .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
+            show_main_window(app);
+        }))
+        // Backs the "Open Peripheral Hub on sign-in" switch; its IPC commands stay unlisted in
+        // the capability, so only the Rust-side ManagerExt calls below use it.
+        .plugin(tauri_plugin_autostart::init(
+            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+            None,
+        ))
+        // Close button: hide to the tray instead of quitting, so the bundled OpenMouse Bridge
+        // (and its profile auto-apply) keeps running. Tray → Quit is the real exit and still
+        // stops the Bridge through the RunEvent handler.
+        .on_window_event(|window, event| {
+            if window.label() != WINDOW_LABEL {
+                return;
+            }
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                let close_to_tray = window
+                    .state::<HubState>()
+                    .lock()
+                    .map(|inner| inner.settings.close_to_tray)
+                    .unwrap_or(false);
+                if close_to_tray {
+                    api.prevent_close();
+                    let _ = window.hide();
+                    // The stage contents count as hidden; the next restore must take the full
+                    // reveal path so the active page repaints.
+                    if let Ok(mut inner) = window.state::<HubState>().lock() {
+                        inner.revealed = None;
+                    }
+                    // Point first-time users at where the window went.
+                    if let Some(tray) = window.app_handle().tray_by_id(TRAY_ID) {
+                        let _ = tray.set_tooltip(Some(
+                            "Peripheral Hub is still running here — click the icon to restore it",
+                        ));
+                    }
+                }
+            }
+        })
         .setup(|app| {
             let config = load_config(app.handle());
             let handle = app.handle().clone();
+
+            // Create the tray before any window exists so the close handler can point at it.
+            build_tray(app.handle())?;
 
             // Start the bundled OpenMouse Bridge before any remote webview exists, so the
             // OpenMouse page detects it on first load. Reuses a Bridge that is already running.
@@ -1265,7 +1633,7 @@ pub fn run() {
             let active = if config.active == "razer" {
                 // The standalone Razer tab was merged into the Logitech & Razer tab.
                 LOGITECH_KEY.to_string()
-            } else if planned.iter().any(|(info, _, _)| info.key == config.active) {
+            } else if config.active == SETTINGS_KEY || planned.iter().any(|(i, _, _)| i.key == config.active) {
                 config.active
             } else {
                 MOUSE_KEY.to_string()
@@ -1274,13 +1642,14 @@ pub fn run() {
             // A plain window first; the webviews are added as children below so they can be
             // positioned independently (multiwebview). It stays hidden until they exist to
             // avoid a white/empty flash on startup.
+            let startup_background = background_for_theme(&config.settings.theme);
             let window = tauri::Window::builder(app, WINDOW_LABEL)
                 .title("Peripheral Hub")
                 .inner_size(INITIAL_WIDTH, INITIAL_HEIGHT)
                 .min_inner_size(MIN_WIDTH, MIN_HEIGHT)
                 .center()
                 .theme(Some(Theme::Dark))
-                .background_color(BACKGROUND)
+                .background_color(startup_background)
                 .visible(false)
                 .build()?;
 
@@ -1292,9 +1661,16 @@ pub fn run() {
             // IPC calls only record state (active tab, measured stage bounds) and never try
             // to show or move webviews that do not exist yet.
             {
+                let settings = config.settings.clone();
                 let state = app.state::<HubState>();
                 let mut inner = state.lock().map_err(std::io::Error::other)?;
-                inner.tabs = planned.iter().map(|(info, _, _)| info.clone()).collect();
+                // Settings is local shell UI: it joins the sidebar list but never gets a
+                // webview or a navigation policy (`labels()` skips it).
+                let mut tabs: Vec<TabInfo> =
+                    planned.iter().map(|(info, _, _)| info.clone()).collect();
+                tabs.push(settings_tab());
+                inner.tabs = tabs;
+                inner.settings = settings;
                 inner.policies = planned
                     .iter()
                     .map(|(info, _, policy)| (info.key.clone(), Arc::clone(policy)))
@@ -1308,7 +1684,7 @@ pub fn run() {
             window.add_child(
                 WebviewBuilder::new(SHELL_LABEL, WebviewUrl::App("index.html".into()))
                     .auto_resize()
-                    .background_color(BACKGROUND)
+                    .background_color(startup_background)
                     .disable_drag_drop_handler(),
                 PhysicalPosition::new(0, 0),
                 PhysicalSize::new(window_size.width, window_size.height),
@@ -1391,7 +1767,9 @@ pub fn run() {
             add_tab,
             edit_tab,
             remove_tab,
-            reload_tab
+            reload_tab,
+            save_settings,
+            bridge_status
         ])
         .build(tauri::generate_context!())
         .expect("error while building Peripheral Hub");

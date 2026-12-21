@@ -8,9 +8,10 @@
 //!
 //! The Bridge child gets its own config file under the hub's app config directory with
 //! autostart and self-updates disabled, so it never registers a Windows startup entry, never
-//! displays a tray icon, and never rewrites files inside the installed app directory. On
-//! Windows the child is also placed in a kill-on-close Job Object, so it cannot outlive the
-//! hub even if the hub crashes.
+//! displays a tray icon, and never rewrites files inside the installed app directory. Hybrid
+//! device mode is kept on, so Bridge re-applies the saved mouse settings automatically whenever
+//! the web configurator is not connected. On Windows the child is also placed in a kill-on-close
+//! Job Object, so it cannot outlive the hub even if the hub crashes.
 
 use std::fs;
 use std::net::{Ipv4Addr, SocketAddr, TcpStream};
@@ -30,7 +31,10 @@ const BRIDGE_EXE: &str = "openmouse-bridge.exe";
 
 /// Updates the bundled Bridge config in place: `autostartConfigured: true` stops Bridge from
 /// adding a Windows Run entry, `automaticUpdates: false` stops it from updating files inside
-/// the app installation directory, and `trayHintShown: true` suppresses the first-run hint.
+/// the app installation directory, `trayHintShown: true` suppresses the first-run hint, and
+/// `hybridMode: true` makes Bridge drive the mouse itself whenever the OpenMouse page is not
+/// connected, re-applying the saved default profile (DPI, polling rate, switch mode) natively
+/// after replug, reboot or closing the hub — the auto-apply for Razer and Logitech mice.
 /// Every other setting already stored by Bridge (games, battery thresholds, profiles, allowed
 /// origins, ...) is preserved instead of being reset on each launch.
 fn prepare_bridge_config(config_path: &Path) -> std::io::Result<()> {
@@ -42,6 +46,7 @@ fn prepare_bridge_config(config_path: &Path) -> std::io::Result<()> {
     if let Some(object) = config.as_object_mut() {
         object.insert("automaticUpdates".to_string(), Value::Bool(false));
         object.insert("autostartConfigured".to_string(), Value::Bool(true));
+        object.insert("hybridMode".to_string(), Value::Bool(true));
         object.insert("trayHintShown".to_string(), Value::Bool(true));
     }
     let mut json = serde_json::to_string_pretty(&config).map_err(std::io::Error::other)?;
@@ -250,7 +255,7 @@ impl BridgeProcess {
     }
 }
 
-fn bridge_is_listening() -> bool {
+pub(crate) fn bridge_is_listening() -> bool {
     let address = SocketAddr::from((Ipv4Addr::LOCALHOST, BRIDGE_PORT));
     TcpStream::connect_timeout(&address, Duration::from_millis(200)).is_ok()
 }

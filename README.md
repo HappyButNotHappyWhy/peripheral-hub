@@ -32,8 +32,8 @@
 Prebuilt Windows installers are attached to
 [GitHub Releases](https://github.com/HappyButNotHappyWhy/peripheral-hub/releases/latest):
 
-1. Download **`Peripheral-Hub_0.2.0_x64-setup.exe`** (NSIS installer, recommended) or
-   `Peripheral-Hub_0.2.0_x64_en-US.msi`.
+1. Download **`Peripheral-Hub_0.4.0_x64-setup.exe`** (NSIS installer, recommended) or
+   `Peripheral-Hub_0.4.0_x64_en-US.msi`.
 2. Run the installer and launch **Peripheral Hub** from the Start menu.
 
 End users do **not** need Rust, Visual Studio Build Tools, or Node.js. The app is compiled and
@@ -77,6 +77,11 @@ you want to build Peripheral Hub from source (see [Requirements](#requirements-b
   separate installer, tray icon or Windows startup entry. It stops with the hub (even on a crash,
   via a kill-on-close Job Object), preserves its settings between launches, and is restarted if it
   exits early when the Logitech & Razer tab is selected or reloaded.
+- ⚡ **Auto-apply for Logitech & Razer:** OpenMouse Control normally stages every change behind a
+  "PENDING — Apply changes" bar; a shim injected into the Logitech & Razer tab clicks it
+  automatically once changes settle, so DPI, polling rate and button remaps write to the mouse
+  without the extra step. Combined with the Bridge's hybrid mode (kept on), the mouse's settings
+  are also re-applied automatically after replug or reboot.
 - 🎧 **G733 compatibility fix:** a small Headset-tab shim catches the known G733 firmware
   `INVALID_ARGUMENT` equalizer-write rejection, hides the scary error toast, and disables the
   Equalizer page with a clear notice while battery, sidetone and lighting keep working.
@@ -84,6 +89,11 @@ you want to build Peripheral Hub from source (see [Requirements](#requirements-b
   (HTTPS never downgrades to HTTP); off-origin links and `target="_blank"` open in the system
   browser; remote pages receive no Tauri IPC; WebView2 permissions are denied except
   clipboard-read and autoplay; modal dialogs hide native webviews so they never paint over them.
+- 🖥️ **Settings tab, system tray & themes:** a local Settings screen (last tab) toggles
+  close-to-tray and open-on-sign-in, shows live OpenMouse Bridge status, and offers five color
+  themes (Slate, Ocean, Violet, Ember, High Contrast). With close-to-tray (on by default) the
+  close button hides the hub to the tray — left-click the icon or use its menu to restore it,
+  tray → Quit stops hub and Bridge — so mouse profiles keep applying in the background.
 - ✨ **Polished desktop UX:** dark theme, responsive compact sidebar, keyboard-navigable tab list,
   loading overlay with a fallback timer, reload button, WebHID status badge, toasts, and persisted
   settings (`tabs.json`, BOM-tolerant and written atomically).
@@ -128,8 +138,10 @@ Logitech and other mice that work over WebHID directly.
 
 The bundled Bridge lives in `<install dir>\openmouse-bridge\` and keeps its config, device cache
 and logs under `%APPDATA%\com.peripheralhub.desktop\openmouse-bridge\` (automatic updates and
-autostart are disabled there). If another Bridge is already listening on `127.0.0.1:17846` —
-for example a separately installed copy — the hub reuses it instead of starting a second one.
+autostart are disabled there, and hybrid device mode is kept on so Bridge re-applies the mouse's
+saved settings when the web page is not connected). If another Bridge is already listening on
+`127.0.0.1:17846` — for example a separately installed copy — the hub reuses it instead of
+starting a second one.
 
 ### Logitech headsets
 
@@ -166,8 +178,9 @@ Notes:
 Every tab — including the four built-in Mouse, Keyboard, Logitech & Razer and Headset tabs — can
 be renamed and pointed at a different link with its pencil (edit) button. Custom links and
 built-in edits are saved in `<app config dir>\tabs.json`
-(`%APPDATA%\com.peripheralhub.desktop\tabs.json`) together with the last selected tab, so they
-survive restarts.
+(`%APPDATA%\com.peripheralhub.desktop\tabs.json`) together with the last selected tab and the
+Settings switches, so they survive restarts. The Settings tab itself is fixed hub UI: always last
+in the sidebar, never editable, never removable.
 
 ## Tabs and custom links
 
@@ -261,10 +274,11 @@ include the bundled OpenMouse Bridge, so the NSIS setup is about 34 MB and the M
 - **Bundled OpenMouse Bridge:** `src-tauri/src/bridge.rs` starts the portable
   `openmouse-bridge.exe` from Tauri's resource directory (`openmouse-bridge/`) in `--headless`
   mode before any remote webview loads. It gets a dedicated `OPENMOUSE_BRIDGE_CONFIG` file in the
-  hub's app config directory where only `automaticUpdates: false`, `autostartConfigured: true` and
-  `trayHintShown: true` are enforced; every other Bridge setting already in that file is preserved
-  across launches. This keeps Bridge from registering a Windows Run entry, showing a tray panel,
-  or rewriting files in the install directory. The hub reuses an already listening Bridge; its own
+  hub's app config directory where only `automaticUpdates: false`, `autostartConfigured: true`,
+  `hybridMode: true` and `trayHintShown: true` are enforced; every other Bridge setting already in
+  that file is preserved across launches. This keeps Bridge from registering a Windows Run entry,
+  showing a tray panel, or rewriting files in the install directory, while hybrid mode lets it
+  re-apply the mouse's saved profile on its own. The hub reuses an already listening Bridge; its own
   child is stopped on exit and assigned to a kill-on-close Job Object on Windows so it cannot
   outlive the hub after a crash or forced termination. Selecting or reloading the Logitech & Razer
   tab re-checks Bridge and restarts the bundled child if it exited unexpectedly.
@@ -344,8 +358,13 @@ typed into the edit dialog) are inserted with `textContent`, never as HTML.
 - Remote webviews use `disable_drag_drop_handler()` so WebView2's native drag & drop works.
 - Webviews get an opaque dark background color (`#0b0d12`) matching the shell to avoid flashes.
 - The window is created hidden and shown once all startup webviews exist; dark theme forced.
+- A system tray icon is created at startup. With the persisted `settings.closeToTray` switch on
+  (default), `CloseRequested` is prevented and the window hides instead of quitting; a tray click,
+  the tray menu or a second app launch (single-instance) restores it, and tray → Quit exits —
+  which still stops the bundled OpenMouse Bridge through the RunEvent handler.
 - `tabs.json` is only read as plain data: `tabs` holds custom links, `overrides` holds edited
-  built-in names/URLs, and `active` holds the last selected tab key. Malformed entries are
+  built-in names/URLs, `active` holds the last selected tab key, and `settings` holds the Settings
+  switches. Malformed entries are
   skipped, invalid/duplicate custom keys are regenerated, invalid built-in overrides fall back
   to defaults, and a corrupt file falls back to defaults.
 
@@ -385,6 +404,9 @@ typed into the edit dialog) are inserted with `textContent`, never as HTML.
       │                        preservation, restart, Job Object + shutdown lifecycle
       ├─ headset_compat.js     Document-start shim for the Headset webview: suppresses the known
       │                        G733 INVALID_ARGUMENT equalizer error and adds a notice
+      ├─ openmouse_compat.js   Document-start shim for the Logitech & Razer webview: clicks
+      │                        OpenMouse Control's "Apply changes" button automatically once
+      │                        staged edits settle (origin-gated, with a no-progress guard)
       └─ lib.rs                Window + shell/custom/built-in webviews, navigation/permission
                                policy, persistence, commands
 ```
@@ -393,14 +415,16 @@ typed into the edit dialog) are inserted with `textContent`, never as HTML.
 
 | Command | Purpose |
 | --- | --- |
-| `list_tabs` | Returns built-in + custom tabs and the persisted active tab key |
-| `show_tab { tab }` | Selects/persists a tab, reveals+focuses its webview and hides all others; returns whether it is already loaded |
+| `list_tabs` | Returns built-in + custom tabs + Settings, the persisted active tab key, the persisted settings, and the live autostart state |
+| `show_tab { tab }` | Selects a tab and (only when it changed) persists the choice; reveals, repaints and focuses its webview while hiding all others; for Settings it hides every remote webview and returns `true` |
 | `layout_webviews { x, y, width, height }` | Applies the stage rectangle to every remote webview, then reveals the active tab |
 | `set_overlay { visible }` | Hides all remote webviews while a shell dialog is open, reveals active on close |
-| `add_tab { title, url }` | Async. Validates the link, creates its hidden webview, persists the tab |
-| `edit_tab { key, title, url }` | Edits any tab's name and/or URL, updates its navigation policy, navigates the webview when the URL changed, persists the change (built-ins store an override) |
+| `add_tab { title, url }` | Async. Validates the link, creates its hidden webview, inserts it before the Settings tab, persists |
+| `edit_tab { key, title, url }` | Edits any tab's name and/or URL, updates its navigation policy, navigates the webview when the URL changed, persists the change (built-ins store an override; the Settings tab is rejected) |
 | `remove_tab { key }` | Async. Removes a custom tab, closes its webview, returns the active tab key |
 | `reload_tab { key }` | Reloads a tab's page and clears its loaded flag so the overlay shows again |
+| `save_settings { closeToTray, autostart, theme }` | Persists the Settings switches and theme, and registers/removes the Windows sign-in entry when `autostart` differs from the live state |
+| `bridge_status` | Whether OpenMouse Bridge is listening on `127.0.0.1:17846` (Settings tab status pill) |
 
 ## Frontend commands
 
