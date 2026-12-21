@@ -19,6 +19,8 @@ import { listen } from '@tauri-apps/api/event';
  *   - `set_overlay`      hides remote webviews while a shell dialog is open
  *   - `save_settings`    persists the Settings switches (+ Windows sign-in entry)
  *   - `bridge_status`    whether OpenMouse Bridge is listening (Settings tab pill)
+ *   - `check_update`     GitHub-release update check (Settings → Updates)
+ *   - `install_update`   downloads the signed update and restarts into the installer
  *
  * The remote pages themselves are NOT iframed or proxied; each one loads directly in its own
  * native WebView2 webview so WebHID (`navigator.hid`) and logins work normally.
@@ -160,6 +162,7 @@ const traySwitch = document.getElementById('set-close-to-tray');
 const autostartSwitch = document.getElementById('set-autostart');
 const bridgeStateEl = document.getElementById('bridge-state');
 const bridgeStateText = document.getElementById('bridge-state-text');
+const settingsVersion = document.getElementById('settings-version');
 
 /* -------------------------------------------------------------------------- */
 /* Shell state                                                                */
@@ -971,6 +974,106 @@ autostartSwitch.addEventListener('change', () => {
 });
 
 /* -------------------------------------------------------------------------- */
+/* In-app updates (Settings tab)                                              */
+/* -------------------------------------------------------------------------- */
+
+const updateCheckBtn = document.getElementById('update-check');
+const updateStatusEl = document.getElementById('update-status');
+const updateCardEl = document.getElementById('update-card');
+const updateCardTitle = document.getElementById('update-card-title');
+const updateCardMeta = document.getElementById('update-card-meta');
+const updateCardNotes = document.getElementById('update-card-notes');
+const updateInstallBtn = document.getElementById('update-install');
+const INSTALL_LABEL = 'Update & restart';
+
+// Guards against double-clicks across both actions; a running install replaces this process,
+// so a stuck flag can only come from a failed invoke (always cleared in `finally`).
+let updateBusy = false;
+
+function setUpdateStatus(state, message) {
+  updateStatusEl.hidden = !message;
+  updateStatusEl.dataset.state = state || '';
+  updateStatusEl.textContent = message || '';
+}
+
+// Download percentages arrive while the plugin streams the signed installer.
+async function listenForUpdateProgress() {
+  if (!inTauri) return;
+  try {
+    await listen('hub-update-progress', (event) => {
+      const percent = Number(event.payload);
+      if (Number.isFinite(percent) && percent > 0) {
+        updateInstallBtn.disabled = true;
+        updateInstallBtn.textContent = `Downloading… ${percent}%`;
+      }
+    });
+  } catch (error) {
+    console.error('could not listen for hub-update-progress:', error);
+  }
+}
+
+async function checkForUpdate() {
+  if (updateBusy) return;
+  if (!inTauri) {
+    setUpdateStatus('error', ADD_PREVIEW_HINT);
+    return;
+  }
+  updateBusy = true;
+  updateCheckBtn.disabled = true;
+  updateCardEl.hidden = true;
+  setUpdateStatus('', 'Checking GitHub Releases…');
+  try {
+    const info = await invoke('check_update');
+    if (!info) {
+      setUpdateStatus('ok', `You are on the latest version (v${settingsVersion.textContent}).`);
+    } else {
+      updateCardTitle.textContent =
+        `v${info.version} is available — you are on v${info.current_version}`;
+      updateCardMeta.textContent = info.date
+        ? `Released ${String(info.date).slice(0, 10)}`
+        : '';
+      updateCardNotes.textContent = info.notes || '';
+      updateCardNotes.hidden = !info.notes;
+      updateInstallBtn.disabled = false;
+      updateInstallBtn.textContent = INSTALL_LABEL;
+      updateCardEl.hidden = false;
+      setUpdateStatus('', '');
+    }
+  } catch (error) {
+    console.error('check_update failed:', error);
+    setUpdateStatus('error', typeof error === 'string' ? error : 'Update check failed.');
+  } finally {
+    updateBusy = false;
+    updateCheckBtn.disabled = false;
+  }
+}
+
+async function installUpdate() {
+  if (updateBusy) return;
+  updateBusy = true;
+  updateCheckBtn.disabled = true;
+  updateInstallBtn.disabled = true;
+  updateInstallBtn.textContent = 'Starting installer…';
+  try {
+    await invoke('install_update');
+    // Success never returns here: the plugin launches the installer and exits the hub.
+    setUpdateStatus('error', 'The installer did not start. Try the download link on GitHub.');
+    updateInstallBtn.textContent = 'Retry update';
+  } catch (error) {
+    console.error('install_update failed:', error);
+    setUpdateStatus('error', typeof error === 'string' ? error : 'Update failed.');
+    updateInstallBtn.textContent = 'Retry update';
+  } finally {
+    updateBusy = false;
+    updateCheckBtn.disabled = false;
+    updateInstallBtn.disabled = false;
+  }
+}
+
+updateCheckBtn.addEventListener('click', checkForUpdate);
+updateInstallBtn.addEventListener('click', installUpdate);
+
+/* -------------------------------------------------------------------------- */
 /* Boot                                                                       */
 /* -------------------------------------------------------------------------- */
 
@@ -1006,6 +1109,7 @@ async function boot() {
   // Subscribe before the first `show_tab` so a fast page load is caught; Rust also reports
   // already-loaded hubs in the `show_tab` reply and the fallback timer covers any gap.
   await listenForHubLoads();
+  await listenForUpdateProgress();
 
   const snapshot = await loadTabs();
   tabs = Array.isArray(snapshot?.tabs) && snapshot.tabs.length

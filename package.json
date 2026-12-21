@@ -1,7 +1,7 @@
 {
   "name": "peripheral-hub",
   "private": true,
-  "version": "0.4.0",
+  "version": "0.5.0",
   "type": "module",
   "license": "MIT",
   "description": "Dark-themed desktop hub for Rapoo, LEOBOG, OpenMouse (Logitech & Razer) and OpenHeadset WebHID configurators, with a bundled OpenMouse Bridge helper",

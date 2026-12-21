@@ -59,7 +59,7 @@
                 <path d="M20 4v5h-5" />
               </svg>
             </button>
-            <span class="sidebar__version">v0.4.0</span>
+            <span class="sidebar__version">v0.5.0</span>
           </span>
         </footer>
       </aside>
@@ -159,10 +159,42 @@
             </div>
 
             <div class="settings__group">
+              <span class="settings__group-label">Updates</span>
+
+              <div class="setting setting--status">
+                <span class="setting__text">
+                  <span class="setting__name">Peripheral Hub updates</span>
+                  <span class="setting__hint">
+                    Checks GitHub Releases for a newer signed version. Updates install and restart
+                    the hub from right here.
+                  </span>
+                </span>
+                <button class="btn btn--ghost" type="button" id="update-check">Check for updates</button>
+              </div>
+
+              <p class="update-status" id="update-status" role="status" aria-live="polite" hidden></p>
+
+              <div class="update-card" id="update-card" hidden>
+                <div class="update-card__head">
+                  <span class="update-card__title" id="update-card-title">Update available</span>
+                  <button class="btn btn--primary" type="button" id="update-install">Update &amp; restart</button>
+                </div>
+                <p class="update-card__meta" id="update-card-meta"></p>
+                <p class="update-card__notes" id="update-card-notes"></p>
+              </div>
+            </div>
+
+            <div class="settings__group">
               <span class="settings__group-label">What&rsquo;s new</span>
               <div class="changelog">
                 <article class="release">
-                  <h3 class="release__ver">0.4.0 <span class="release__tag">latest</span></h3>
+                  <h3 class="release__ver">0.5.0 <span class="release__tag">latest</span></h3>
+                  <ul class="release__list">
+                    <li><b>In-app updates.</b> Settings now has a &ldquo;Check for updates&rdquo; button backed by the official Tauri updater. New releases show an <b>Update</b> card with the changelog, download progress, and install &amp; restart — no browser needed.</li>
+                  </ul>
+                </article>
+                <article class="release release--past">
+                  <h3 class="release__ver">0.4.0</h3>
                   <ul class="release__list">
                     <li><b>Themes.</b> Five dark color themes (Slate, Ocean, Violet, Ember, High&nbsp;Contrast) in the Appearance section above. The tray icon and new pages adopt your theme.</li>
                     <li><b>Auto-apply, refined.</b> The Logitech &amp; Razer shim re-checks its note after the page re-renders, and restores repaint correctly after closing to the tray.</li>
@@ -188,7 +220,7 @@
             </div>
 
             <footer class="settings__foot">
-              Peripheral Hub v<span id="settings-version">0.4.0</span> &middot;
+              Peripheral Hub v<span id="settings-version">0.5.0</span> &middot;
               settings live in <code>%APPDATA%\com.peripheralhub.desktop\tabs.json</code>
             </footer>
           </div>

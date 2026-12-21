@@ -32,8 +32,8 @@
 Prebuilt Windows installers are attached to
 [GitHub Releases](https://github.com/HappyButNotHappyWhy/peripheral-hub/releases/latest):
 
-1. Download **`Peripheral-Hub_0.4.0_x64-setup.exe`** (NSIS installer, recommended) or
-   `Peripheral-Hub_0.4.0_x64_en-US.msi`.
+1. Download **`Peripheral-Hub_0.5.0_x64-setup.exe`** (NSIS installer, recommended) or
+   `Peripheral-Hub_0.5.0_x64_en-US.msi`.
 2. Run the installer and launch **Peripheral Hub** from the Start menu.
 
 End users do **not** need Rust, Visual Studio Build Tools, or Node.js. The app is compiled and
@@ -94,6 +94,8 @@ you want to build Peripheral Hub from source (see [Requirements](#requirements-b
   themes (Slate, Ocean, Violet, Ember, High Contrast). With close-to-tray (on by default) the
   close button hides the hub to the tray — left-click the icon or use its menu to restore it,
   tray → Quit stops hub and Bridge — so mouse profiles keep applying in the background.
+- 🔄 **In-app updates.** Settings → Updates checks GitHub Releases for a newer signed build;
+  the hub downloads, verifies the minisign signature, runs the installer and restarts itself.
 - ✨ **Polished desktop UX:** dark theme, responsive compact sidebar, keyboard-navigable tab list,
   loading overlay with a fallback timer, reload button, WebHID status badge, toasts, and persisted
   settings (`tabs.json`, BOM-tolerant and written atomically).
@@ -229,6 +231,15 @@ npm run tauri dev
 
 Release build: `npm run tauri build` (bundles an NSIS installer and an MSI for Windows; both
 include the bundled OpenMouse Bridge, so the NSIS setup is about 34 MB and the MSI about 51 MB).
+
+> **Maintainers — signed in-app updates.** `createUpdaterArtifacts` is enabled, so release builds
+> must have the updater key available: set `TAURI_SIGNING_PRIVATE_KEY` to the path of
+> `peripheral-hub-updater.key` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` to its password before
+> `npm run tauri build`. The build then also emits `…-setup.exe.sig`. Publishing an update means:
+> create the GitHub release tag, upload the installers **plus a `latest.json`** containing the new
+> version, the asset URL and the `.sig` contents (the public key is embedded in
+> `tauri.conf.json → plugins.updater.pubkey`). The private key lives outside this repository on
+> the maintainer machine — losing it breaks in-app updates for everyone.
 
 > `cargo check` in debug mode uses the Vite dev server URL and does not embed the frontend. For a
 > release check or `cargo build --release`, build the frontend first with `npm run build` so that
@@ -425,6 +436,8 @@ typed into the edit dialog) are inserted with `textContent`, never as HTML.
 | `reload_tab { key }` | Reloads a tab's page and clears its loaded flag so the overlay shows again |
 | `save_settings { closeToTray, autostart, theme }` | Persists the Settings switches and theme, and registers/removes the Windows sign-in entry when `autostart` differs from the live state |
 | `bridge_status` | Whether OpenMouse Bridge is listening on `127.0.0.1:17846` (Settings tab status pill) |
+| `check_update` | Async. Queries the GitHub release feed via `tauri-plugin-updater`; returns `null` when current or `{ version, date, notes }` when an update exists |
+| `install_update` | Async. Streams the signed installer to a temp folder, verifies the minisign signature, launches the NSIS installer (which restarts the hub), and exits the running app |
 
 ## Frontend commands
 

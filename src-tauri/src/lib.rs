@@ -62,6 +62,7 @@ use tauri::{
     PhysicalSize, State, Theme, Url, Webview, WebviewUrl, WindowEvent, Wry,
 };
 use tauri_plugin_autostart::ManagerExt as AutolaunchManagerExt;
+use tauri_plugin_updater::UpdaterExt;
 
 /// Label of the native window that hosts every webview.
 const WINDOW_LABEL: &str = "main";
@@ -285,6 +286,15 @@ struct Snapshot {
     settings: Settings,
     /// Live state of the Windows sign-in entry, read from the system.
     autostart_enabled: bool,
+}
+
+/// Result of `check_update`: present only when a newer signed release exists.
+#[derive(Serialize)]
+struct UpdateInfo {
+    current_version: String,
+    version: String,
+    date: Option<String>,
+    notes: String,
 }
 
 /// The Settings tab entry shown last in the sidebar. Local shell UI, so no webview and URL.
@@ -1114,6 +1124,62 @@ fn save_settings(
     Ok(())
 }
 
+/// Checks the GitHub release feed for a newer signed version. Returns `None` when the hub is
+/// already current, and the release notes when an update is available.
+#[tauri::command]
+async fn check_update(app: AppHandle, webview: Webview) -> Result<Option<UpdateInfo>, String> {
+    ensure_shell(&webview)?;
+    let updater = app.updater().map_err(|error| error.to_string())?;
+    let update = updater
+        .check()
+        .await
+        .map_err(|error| format!("update check failed: {error}"))?;
+    Ok(update.map(|update| UpdateInfo {
+        current_version: update.current_version.clone(),
+        version: update.version.clone(),
+        date: update.date.map(|date| date.to_string()),
+        notes: update.body.clone().unwrap_or_default(),
+    }))
+}
+
+/// Downloads the signed update, verifies its minisign signature, and launches the NSIS installer
+/// (basic UI mode, see `plugins.updater.windows` in tauri.conf.json) with the restart flag.
+/// Progress is mirrored to the shell as `hub-update-progress` events. On success this call never
+/// returns: the plugin exits the process itself once the installer is running — the Job Object
+/// then takes the bundled Bridge down with the hub, and the installer restarts the app.
+#[tauri::command]
+async fn install_update(app: AppHandle, webview: Webview) -> Result<(), String> {
+    ensure_shell(&webview)?;
+    let updater = app.updater().map_err(|error| error.to_string())?;
+    let update = updater
+        .check()
+        .await
+        .map_err(|error| format!("update check failed: {error}"))?
+        .ok_or_else(|| "no update is available".to_string())?;
+
+    let handle = app.clone();
+    update
+        .download_and_install(
+            move |received, total| {
+                let percent = match total {
+                    Some(total) if total > 0 => {
+                        (received as f64 / total as f64 * 100.0).clamp(0.0, 100.0).round() as usize
+                    }
+                    _ => 0,
+                };
+                let _ = handle.emit_to(
+                    EventTarget::webview(SHELL_LABEL),
+                    "hub-update-progress",
+                    percent,
+                );
+            },
+            || {},
+        )
+        .await
+        .map_err(|error| format!("update failed: {error}"))?;
+    Ok(())
+}
+
 /// Whether OpenMouse Bridge is listening on its loopback port (Settings tab status dot).
 #[tauri::command]
 fn bridge_status(webview: Webview) -> Result<bool, String> {
@@ -1520,6 +1586,9 @@ pub fn run() {
             tauri_plugin_autostart::MacosLauncher::LaunchAgent,
             None,
         ))
+        // In-app updates from the GitHub release feed. Only the two Rust-side commands below
+        // touch it, so no webview (not even the shell) gets the plugin's own IPC commands.
+        .plugin(tauri_plugin_updater::Builder::new().build())
         // Close button: hide to the tray instead of quitting, so the bundled OpenMouse Bridge
         // (and its profile auto-apply) keeps running. Tray → Quit is the real exit and still
         // stops the Bridge through the RunEvent handler.
@@ -1769,7 +1838,9 @@ pub fn run() {
             remove_tab,
             reload_tab,
             save_settings,
-            bridge_status
+            bridge_status,
+            check_update,
+            install_update
         ])
         .build(tauri::generate_context!())
         .expect("error while building Peripheral Hub");
